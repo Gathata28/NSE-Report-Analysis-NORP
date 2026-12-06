@@ -119,6 +119,8 @@ def select_reports(
     one dimension are combined with ``OR``. ``limit`` is applied after all
     sector and year filtering so previews are deterministic and accurate.
     """
+    if limit is not None and limit < 0:
+        raise ValueError("limit cannot be negative")
     conditions: list[str] = []
     params: list[str | int] = []
     if tickers:
@@ -196,9 +198,8 @@ def pdf_candidates(html: str, landing_url: str, expected: str) -> list[tuple[int
 
 
 def is_pdf(response: requests.Response) -> bool:
-    """Return whether a response looks like a PDF by bytes or content type."""
-    content_type = (response.headers.get("content-type") or "").lower()
-    return response.content[:5] == b"%PDF-" or "application/pdf" in content_type
+    """Return whether the response contains the PDF signature in its header area."""
+    return b"%PDF-" in response.content[:1024]
 
 
 def download_one(row: dict[str, str], output_dir: Path, session: requests.Session, *, force: bool = False) -> DownloadResult:
@@ -300,6 +301,8 @@ def main() -> int:
     logging.basicConfig(level=getattr(logging, args.log_level), format="%(levelname)s %(message)s")
     if args.year_from is not None and args.year_to is not None and args.year_from > args.year_to:
         parser.error("--year-from cannot be greater than --year-to")
+    if args.limit is not None and args.limit < 0:
+        parser.error("--limit cannot be negative")
     rows = select_reports(args.database, sectors=args.sector, tickers=args.ticker, companies=args.company, year_from=args.year_from, year_to=args.year_to, frequencies=args.frequency, subtypes=args.subtype, limit=args.limit)
     LOGGER.info("selected=%d", len(rows))
     if args.dry_run:

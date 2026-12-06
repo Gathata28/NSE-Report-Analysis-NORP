@@ -6,7 +6,17 @@ Contributions are welcome when they improve source coverage, provenance, reprodu
 
 Use a feature branch, preserve the original source artifact, add or update a reproducible parser or source CSV, run the canonical rebuild and downstream normalization/validation scripts, run the SQLite integrity tests, and document any unresolved ambiguity. For new report-link imports, prefer the config-driven workflow in `docs/config_driven_ingestion.md` and `scripts/norp_import.py` rather than creating another issuer-specific copy. Never overwrite a source PDF or replace a failed URL with an unverified search snippet.
 
-Before rebuilding or running OCR, install the Python dependencies from `requirements.txt` and ensure `pdftotext`, `pdftoppm`, and `tesseract` are available on `PATH`. Missing binaries now produce explicit errors. Run `pytest -q` and `python scripts/test_nse_relational_db.py` before opening a pull request; the same checks run in GitHub Actions.
+Before rebuilding or running OCR, install the Python dependencies from `requirements.txt` and ensure `pdftotext`, `pdftoppm`, and `tesseract` are available on `PATH`. Missing binaries now produce explicit errors. Before opening a pull request, run the same repository checks as GitHub Actions:
+
+```bash
+python -m compileall -q scripts tests
+pytest -q
+python scripts/test_nse_relational_db.py
+python scripts/test_report_index_quality.py
+python scripts/report_market_data_quality.py
+```
+
+GitHub Actions also builds and smoke-tests the Python package.
 
 ## Review standard
 
