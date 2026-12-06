@@ -4,14 +4,18 @@
 
 ## Scope
 
-This SQLite database imports the complete 1,761-row normalized report index and its provenance fields. It adds structured issuer, report, source, validation, coverage-gap, local-file, raw-text, qualitative, and quantitative-fact tables. The database is analysis-ready but is not represented as error-free or as a complete extraction of every PDF: most URLs were not downloaded, and only two local scanned PDFs were OCR-processed.
+This SQLite database imports the complete 1,761-row normalized report index and its provenance fields. It adds structured issuer, report, source, validation, coverage-gap, local-file, raw-text, qualitative, and quantitative-fact tables. Database integrity and market-price deduplication are checked, but reporting dates and source-file verification remain incomplete; the quality gates intentionally fail until their data thresholds are met.
 
 ## Counts
 
 | Layer | Rows |
 | --- | ---: |
-| Issuers | 189 |
+| Issuers | 182 |
 | Reports | 1761 |
+| Reports with period end | 1321 |
+| Dates inferred from metadata | 1305 |
+| Reports in date-review queue | 440 |
+| Issuers named Unknown issuer | 0 |
 | Report sources | 1761 |
 | Validation records | 1761 |
 | Verified local files | 2 |
@@ -21,6 +25,8 @@ This SQLite database imports the complete 1,761-row normalized report index and 
 | Open coverage gaps | 1 |
 
 ## Validation and extraction interpretation
+
+440 reports (25.0%) still have no period end and are held in `report_date_review_queue`; no date is imputed when year or reporting frequency is ambiguous. Every populated period has a `date_source` value.
 
 | Validation status | Rows |
 | --- | ---: |

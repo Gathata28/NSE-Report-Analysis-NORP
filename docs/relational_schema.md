@@ -12,6 +12,7 @@ The database preserves the existing source-verifiable report index and adds stru
 | `issuer_alias` | Historical names, predecessor/successor names, and ticker aliases | `alias_id` | Many aliases to one issuer |
 | `listing_event` | Listing, suspension, delisting, absorption, or unconfirmed historical status evidence | `listing_event_id` | Many events to one issuer; every event has source evidence and confidence |
 | `report` | One indexed annual, semi-annual, quarterly, or related report record | `report_id` | Many reports to one issuer; one report to many sources, validations, facts |
+| `report_date_review_queue` | Reports whose reporting period could not be inferred unambiguously | `report_id` | One review item per undated report |
 | `report_source` | Source page, direct download URL, tier, title, and publication evidence | `source_id` | Many source rows to one report |
 | `report_validation` | Bounded HTTP/content-type validation evidence | `validation_id` | Many validations to one report/source |
 | `report_file` | Locally retrieved file, bytes, checksum, storage path, and retrieval evidence | `file_id` | Zero or many files to one report |
@@ -26,6 +27,8 @@ The database preserves the existing source-verifiable report index and adds stru
 
 `source_tier` uses `issuer_first_party`, `issuer_controlled_api_or_cdn`, `nse_fallback`, `cma_fallback`, `secondary_discovery_only`, or `unknown`. `verification_status` distinguishes `sample_validated`, `downloaded_checksum_verified`, `issuer_link_pending`, `http_error`, `http_403`, `http_404`, and `not_tested`. `confidence` is `high`, `medium`, `low`, or `unresolved`, and is not a claim that the underlying issuer information is error-free.
 
+`report.date_source` is `source_record` for dates present in the input archive and `inferred_from_title` for conservative dates inferred from report-year, title, webpage-title, URL, frequency, and the issuer's optional `fiscal_year_end` (`MM-DD`). Reports without an unambiguous date remain `NULL` and are recorded in `report_date_review_queue`.
+
 Financial facts require `metric_name`, `value_numeric` where parseable, `value_text` as the original displayed value, `unit`, `currency`, `period_start`, `period_end`, `comparative_period_end`, `fact_type`, `source_page`, and `quality_status`. The original text is retained because normalization can otherwise hide signs, parentheses, scale labels, restatements, or presentation-specific definitions. Facts that cannot be safely normalized are stored with `value_numeric = NULL` and `quality_status = 'needs_review'`.
 
 ## Intended analytical views
@@ -36,4 +39,4 @@ Financial facts require `metric_name`, `value_numeric` where parseable, `value_t
 
 The market-data extension preserves every attached CSV as a `market_dataset` and `market_import_file` record, including source archive, original relative path, checksum, release period, source URL, attribution, and rights status. Price rows are stored in `market_observation`; sector snapshots are stored in `market_sector_classification`; parsing issues are retained in `market_data_anomaly`. The importer does not silently deduplicate identical files from separate archives.
 
-The main analysis views are `vw_market_price_panel`, `vw_market_sector_panel`, `vw_market_dataset_catalog`, and `vw_market_quality_flags`. The attached source records identify the imported releases as Mendeley Data datasets under CC BY 4.0; the release URLs and required attribution are documented in `docs/market_data_licensing.md`. The repository MIT license applies only to code and documentation.
+The analysis view `market_clean` selects one price row per ticker and trading date, preferring the latest release period, then a non-null volume, then the lowest observation ID. `vw_market_price_panel` uses this clean view; source rows remain preserved in `market_observation`. Conflicting prices are retained as high-severity anomalies rather than silently discarded. Other views are `vw_market_sector_panel`, `vw_market_dataset_catalog`, and `vw_market_quality_flags`. The attached source records identify the imported releases as Mendeley Data datasets under CC BY 4.0; the release URLs and required attribution are documented in `docs/market_data_licensing.md`. The repository MIT license applies only to code and documentation.

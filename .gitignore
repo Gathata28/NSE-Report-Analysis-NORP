@@ -7,3 +7,6 @@ __pycache__/
 # Local source workspaces are intentionally excluded from public distribution.
 data/external/
 attachment_workspace/
+data/indexes/nse_reports_archive.sqlite.bak
+data/indexes/nse_reports_archive.sqlite.bak.tmp
+data/indexes/nse_reports_archive.new.sqlite

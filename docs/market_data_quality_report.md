@@ -9,10 +9,15 @@
 | Original CSV datasets preserved | 32 |
 | Imported files | 32 |
 | Price observations | 381400 |
+| Clean analysis price rows | 313048 |
 | Sector rows | 577 |
-| Review anomalies | 8 |
+| Review anomalies | 242 |
 | Distinct tickers in observations | 111 |
 | Duplicate checksum groups preserved | 5 |
+
+## Duplicate and outlier review
+
+There are 131 ticker/date pairs with conflicting prices; all are recorded as high-severity anomalies. Clean-view duplicate pairs: 0; conflicting pairs without an anomaly: 0; >50% change rows without an anomaly: 0.
 
 ## License and provenance
 
@@ -26,6 +31,8 @@ The attached source records identify all 32 imported CSV datasets as Mendeley Da
 
 | Anomaly type | Rows |
 | --- | ---: |
+| conflicting_duplicate | 131 |
+| change_percent_outlier | 103 |
 | missing_day_price | 4 |
 | missing_ticker | 2 |
 | invalid_or_unparsed_date | 2 |

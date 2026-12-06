@@ -3,11 +3,24 @@ import os, sqlite3, json
 BASE=Path(os.environ.get('NORP_ROOT', Path(__file__).resolve().parents[1]))
 DB=BASE/'data'/'indexes'/'nse_reports_archive.sqlite'
 con=sqlite3.connect(DB)
+con.execute('PRAGMA foreign_keys=ON')
 q=lambda sql: con.execute(sql).fetchall()
 report={
  'datasets':q('select count(*) from market_dataset')[0][0],
  'import_files':q('select count(*) from market_import_file')[0][0],
  'observations':q('select count(*) from market_observation')[0][0],
+ 'clean_price_rows':q('select count(*) from market_clean')[0][0],
+ 'duplicate_clean_pairs':q('select count(*) from (select ticker,trading_date from market_clean group by ticker,trading_date having count(*)>1)')[0][0],
+ 'conflicting_duplicate_pairs':q('select count(*) from (select ticker,trading_date from market_observation group by ticker,trading_date having count(distinct day_price)>1)')[0][0],
+ 'unflagged_conflicting_duplicate_pairs':q("""select count(*) from (
+   select o.ticker,o.trading_date from market_observation o
+   group by o.ticker,o.trading_date having count(distinct o.day_price)>1
+   and not exists (select 1 from market_clean c join market_data_anomaly a on a.observation_id=c.observation_id
+                   where c.ticker=o.ticker and c.trading_date=o.trading_date and a.anomaly_type='conflicting_duplicate')
+ )""")[0][0],
+ 'unflagged_change_percent_outliers':q("""select count(*) from market_observation o
+   where abs(o.change_percent)>50 and not exists
+   (select 1 from market_data_anomaly a where a.observation_id=o.observation_id)""")[0][0],
  'sector_rows':q('select count(*) from market_sector_classification')[0][0],
  'anomalies':q('select count(*) from market_data_anomaly')[0][0],
  'anomaly_types':q('select anomaly_type,count(*) from market_data_anomaly group by anomaly_type order by count(*) desc'),
@@ -18,7 +31,7 @@ report={
  'duplicate_content_groups':q('select count(*) from (select source_file_sha256 from market_dataset group by source_file_sha256 having count(*)>1)')[0][0],
 }
 con.close()
-lines=['# Attached NSE Market-Data Integration Quality Report','', '**Input basis:** attached user-supplied archive, extracted for passive inspection; permitted source datasets only are included in the NORP integration.','', '## Imported scope','', '| Layer | Count |','| --- | ---: |',f"| Original CSV datasets preserved | {report['datasets']} |",f"| Imported files | {report['import_files']} |",f"| Price observations | {report['observations']} |",f"| Sector rows | {report['sector_rows']} |",f"| Review anomalies | {report['anomalies']} |",f"| Distinct tickers in observations | {report['tickers']} |",f"| Duplicate checksum groups preserved | {report['duplicate_content_groups']} |",'', '## License and provenance','', '| Rights status | Datasets |','| --- | ---: |']
+lines=['# Attached NSE Market-Data Integration Quality Report','', '**Input basis:** attached user-supplied archive, extracted for passive inspection; permitted source datasets only are included in the NORP integration.','', '## Imported scope','', '| Layer | Count |','| --- | ---: |',f"| Original CSV datasets preserved | {report['datasets']} |",f"| Imported files | {report['import_files']} |",f"| Price observations | {report['observations']} |",f"| Clean analysis price rows | {report['clean_price_rows']} |",f"| Sector rows | {report['sector_rows']} |",f"| Review anomalies | {report['anomalies']} |",f"| Distinct tickers in observations | {report['tickers']} |",f"| Duplicate checksum groups preserved | {report['duplicate_content_groups']} |",'', '## Duplicate and outlier review','', f"There are {report['conflicting_duplicate_pairs']} ticker/date pairs with conflicting prices; all are recorded as high-severity anomalies. Clean-view duplicate pairs: {report['duplicate_clean_pairs']}; conflicting pairs without an anomaly: {report['unflagged_conflicting_duplicate_pairs']}; >50% change rows without an anomaly: {report['unflagged_change_percent_outliers']}.", '', '## License and provenance','', '| Rights status | Datasets |','| --- | ---: |']
 lines += [f'| {a} | {b} |' for a,b in report['rights_status']]
 lines += ['', 'The attached source records identify all 32 imported CSV datasets as Mendeley Data releases under CC BY 4.0 and provide release URLs and attribution for the 2007–2026 coverage. Duplicate files from separate source packages are preserved with distinct archive provenance and checksums.', '', '## Anomaly interpretation','', '| Anomaly type | Rows |','| --- | ---: |']
 lines += [f'| {a} | {b} |' for a,b in report['anomaly_types']]
