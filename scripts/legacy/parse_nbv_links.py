@@ -9,7 +9,7 @@ from bs4 import BeautifulSoup
 from urllib.parse import urljoin
 records=[]
 for fn,source in [('nbv_annual.html','https://www.nbvplc.com/annual.html'),('nbv_financial.html','https://www.nbvplc.com/financial.html')]:
- soup=BeautifulSoup(PROJECT_ROOT / fn.read_text(errors='ignore'),'html.parser')
+ soup=BeautifulSoup((PROJECT_ROOT / fn).read_text(errors='ignore'),'html.parser')
  for a in soup.find_all('a',href=True):
   title=' '.join(a.get_text(' ',strip=True).split()); href=urljoin(source,a['href']); low=(title+' '+href).lower()
   if '.pdf' not in href.lower():continue

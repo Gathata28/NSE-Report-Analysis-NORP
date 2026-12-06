@@ -91,7 +91,10 @@ def ocr_text(pdf: Path, pdftoppm: str, tesseract: str, keep_pages: bool = False)
             errors="replace",
         )
         pages: list[str] = []
-        for image in sorted(work_dir.glob("page-*.jpg")):
+        for image in sorted(
+            work_dir.glob("page-*.jpg"),
+            key=lambda path: int(path.stem.rsplit("-", 1)[1]),
+        ):
             output_prefix = image.with_suffix("")
             subprocess.run(
                 [tesseract, str(image), str(output_prefix), "-l", "eng"],
