@@ -132,21 +132,40 @@ def deduplicate_records(records: Iterable[Mapping[str, str]], issuer: str | None
 def normalize_source_records(records: Iterable[Mapping[str, str]], *, issuer: str, ticker: str, source_page: str, source_tier: str = "Issuer website") -> list[dict[str, str]]:
     """Map source records into the canonical NORP flat-index schema.
 
-    The normalizer preserves source URLs and derives frequency and year labels
-    only from visible title/URL evidence. It does not download or inspect PDFs.
+    The normalizer preserves canonical metadata and source URLs, deriving missing
+    frequency and year labels only from visible title/URL evidence. It does not
+    download or inspect PDFs.
     """
     normalized: list[dict[str, str]] = []
     for record in deduplicate_records(records, issuer=issuer):
-        title = (record.get("title") or record.get("document_title") or "").strip()
+        title = (
+            record.get("title")
+            or record.get("document_title")
+            or record.get("webpage_title")
+            or ""
+        ).strip()
         url = (record.get("download_url") or record.get("direct_url") or record.get("url") or "").strip()
         page = (record.get("source_page") or record.get("source_page_url") or source_page).strip()
+        frequency = (record.get("report_frequency") or "").strip()
+        if frequency not in {
+            "Annual / full-year",
+            "Semi-annual / half-year",
+            "Quarterly",
+            "Periodic results material",
+        }:
+            frequency = classify_frequency(title, url)
         normalized.append({
             "record_id": "",
             "issuer": issuer,
             "ticker": ticker,
-            "report_frequency": classify_frequency(title, url),
-            "document_subtype": "Annual report" if classify_frequency(title, url) == "Annual / full-year" else "Financial results / statements",
-            "report_year_label": infer_year(title, url),
+            "report_frequency": frequency,
+            "document_subtype": (
+                record.get("document_subtype")
+                or ("Annual report" if frequency == "Annual / full-year" else "Financial results / statements")
+            ).strip(),
+            "report_year_label": (
+                record.get("report_year_label") or infer_year(title, url)
+            ).strip(),
             "webpage_title": (record.get("webpage_title") or record.get("page_title") or title or "NORP source page").strip(),
             "source_page_url": page,
             "download_url": url,
