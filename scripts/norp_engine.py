@@ -92,19 +92,24 @@ def classify_frequency(title: str = "", url: str = "") -> str:
     rather than being promoted to an annual report.
     """
     text = f"{title} {url}".lower()
-    if re.search(r"\b(q[1-4]|quarter|quarterly|three months|9 months)\b", text):
+    if re.search(r"\b(q[1-4](?:[-_ ]?fy\s?[-_]?\d{2,4})?|quarter|quarterly|three months|9 months)\b", text):
         return "Quarterly"
-    if re.search(r"\b(h[12]|half[- ]year|semi[- ]annual|interim|six months|six-month)\b", text):
+    if re.search(r"\b(h[12](?:[-_ ]?fy\s?[-_]?\d{2,4})?|hy\s?\d{2,4}|half[- ]year|semi[- ]annual|interim|six months|six-month)\b", text):
         return "Semi-annual / half-year"
-    if re.search(r"\b(annual|full[- ]year|integrated[- ]report|year ended|financial[- ]statements)\b", text):
+    if re.search(r"\b(annual|full[- ]year|integrated[- ]report|year ended|financial[- ]statements|fy\s?[-_]?\d{2,4})\b", text):
         return "Annual / full-year"
     return "Periodic results material"
 
 
 def infer_year(title: str = "", url: str = "") -> str:
-    """Return the first four-digit year in disclosure evidence, if present."""
-    match = re.search(r"(20\d{2})", f"{title} {url}")
-    return match.group(1) if match else ""
+    """Return an explicit four-digit or FY/HY year from disclosure evidence."""
+    text = f"{title} {url}"
+    match = re.search(r"\b(?:FY|HY|H[12](?:FY)?)\s*[-_ ]?\s*(\d{2,4})\b", text, re.IGNORECASE)
+    if match:
+        value = match.group(1)
+        return value if len(value) == 4 else f"20{value}"
+    match = re.search(r"(?<!\d)(?:19|20)\d{2}(?!\d)", text)
+    return match.group() if match else ""
 
 
 def deduplicate_records(records: Iterable[Mapping[str, str]], issuer: str | None = None) -> list[dict[str, str]]:

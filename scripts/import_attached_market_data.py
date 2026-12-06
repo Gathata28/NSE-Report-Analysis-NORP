@@ -103,6 +103,8 @@ def main():
                   'volume':parse_num(canonical(row,'Volume')),'adjusted_price':parse_num(canonical(row,'Adjusted Price')),
                   'adjustment_factor':parse_num(canonical(row,'Adjust'))}
                 flags=market_anomaly_flags(trading_date=date,ticker=ticker,day_price=vals['day_price'],day_low=vals['day_low'],day_high=vals['day_high'])
+                if vals['change_percent'] is not None and abs(vals['change_percent']) > 50:
+                    flags.append('change_percent_outlier')
                 status='review' if flags else 'not_reviewed'
                 cur.execute('INSERT INTO market_observation(dataset_id,source_row_number,trading_date,ticker,company_name,low_12m,high_12m,day_low,day_high,day_price,previous_price,change_value,change_percent,volume,adjusted_price,adjustment_factor,raw_row_json,parse_status,anomaly_status,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(did,rownum,date,str(ticker).strip() if ticker else None,str(company).strip() if company else None,vals['low_12m'],vals['high_12m'],vals['day_low'],vals['day_high'],vals['day_price'],vals['previous_price'],vals['change_value'],vals['change_percent'],vals['volume'],vals['adjusted_price'],vals['adjustment_factor'],raw if flags else None,'parsed',status,'; '.join(flags) if flags else None))
                 oid=cur.lastrowid; obs_count+=1
@@ -110,6 +112,22 @@ def main():
                     cur.execute('INSERT INTO market_data_anomaly(dataset_id,observation_id,source_row_number,anomaly_type,severity,detail,detected_at,resolution_status) VALUES (?,?,?,?,?,?,?,?)',(did,oid,rownum,flag,'review',f'Original row retained; parser did not discard or impute the value: {flag}',now,'open')); anomaly_count+=1
         cur.execute('INSERT INTO market_import_file(dataset_id,original_archive,extracted_relative_path,file_sha256,byte_size,row_count,file_format,rights_status,notes) VALUES (?,?,?,?,?,?,?,?,?)',(did,archive,rel,sha,len(data),rows,'CSV',rights,'Every source row retained; duplicates across releases are intentionally preserved.'))
         manifest.append({'dataset_id':did,'filename':p.name,'source_path':rel,'archive':archive,'release_period':period,'rows':rows,'sha256':sha,'rights_status':rights,'source_url':url})
+    cur.execute("""
+        INSERT INTO market_data_anomaly
+          (dataset_id, observation_id, source_row_number, anomaly_type, severity,
+           detail, detected_at, resolution_status)
+        SELECT clean.dataset_id, clean.observation_id, clean.source_row_number,
+               'conflicting_duplicate', 'high',
+               'Multiple source rows for ticker/date have conflicting day_price values.',
+               ?, 'open'
+        FROM market_clean AS clean
+        JOIN (
+          SELECT ticker, trading_date
+          FROM market_observation
+          GROUP BY ticker, trading_date
+          HAVING COUNT(DISTINCT day_price) > 1
+        ) AS conflicts USING (ticker, trading_date)
+    """, (now,))
     con.commit(); con.close()
     (BASE/'data'/'market_data'/'market_data_manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     print(json.dumps({'datasets':dataset_count,'observations':obs_count,'sector_rows':sector_count,'anomalies':anomaly_count,'raw_files':len(manifest)},indent=2))

@@ -9,6 +9,7 @@ BASE=Path(__import__('os').environ.get('NORP_ROOT', Path(__file__).resolve().par
 ROOT=BASE/'data'/'indexes' if (BASE/'data'/'indexes'/'nse_reports_archive.sqlite').exists() else BASE
 DB=ROOT/'nse_reports_archive.sqlite'
 con=sqlite3.connect(DB)
+con.execute('PRAGMA foreign_keys=ON')
 q=lambda sql: con.execute(sql).fetchall()
 reports=q('select count(*) from report')[0][0]
 issuers=q('select count(*) from issuer')[0][0]
@@ -17,10 +18,14 @@ texts=q('select count(*) from report_text')[0][0]
 qual=q('select count(*) from report_qualitative')[0][0]
 facts=q('select count(*) from report_fact')[0][0]
 gaps=q('select count(*) from coverage_gap')[0][0]
+dated=q('select count(*) from report where report_period_end is not null')[0][0]
+inferred_dates=q("select count(*) from report where date_source='inferred_from_title'")[0][0]
+date_reviews=q('select count(*) from report_date_review_queue')[0][0]
+unknown_issuers=q("select count(*) from issuer where lower(trim(canonical_name))='unknown issuer'")[0][0]
 valid=q('select verification_status,count(*) from report_validation group by verification_status')
 methods=q('select extraction_method,count(*) from report_text group by extraction_method')
 con.close()
-lines=['# NSE Relational Database Quality Report','', '**Reference date:** 27 August 2026','', '## Scope', '', 'This SQLite database imports the complete 1,761-row normalized report index and its provenance fields. It adds structured issuer, report, source, validation, coverage-gap, local-file, raw-text, qualitative, and quantitative-fact tables. The database is analysis-ready but is not represented as error-free or as a complete extraction of every PDF: most URLs were not downloaded, and only two local scanned PDFs were OCR-processed.', '', '## Counts', '', '| Layer | Rows |', '| --- | ---: |', f'| Issuers | {issuers} |', f'| Reports | {reports} |', f'| Report sources | {reports} |', f'| Validation records | {reports} |', f'| Verified local files | {files} |', f'| OCR/text pages | {texts} |', f'| Raw qualitative page records | {qual} |', f'| Candidate quantitative facts | {facts} |', f'| Open coverage gaps | {gaps} |', '', '## Validation and extraction interpretation', '', '| Validation status | Rows |', '| --- | ---: |']
+lines=['# NSE Relational Database Quality Report','', '**Reference date:** 27 August 2026','', '## Scope', '', 'This SQLite database imports the complete 1,761-row normalized report index and its provenance fields. It adds structured issuer, report, source, validation, coverage-gap, local-file, raw-text, qualitative, and quantitative-fact tables. Database integrity and market-price deduplication are checked, but reporting dates and source-file verification remain incomplete; the quality gates intentionally fail until their data thresholds are met.', '', '## Counts', '', '| Layer | Rows |', '| --- | ---: |', f'| Issuers | {issuers} |', f'| Reports | {reports} |', f'| Reports with period end | {dated} |', f'| Dates inferred from metadata | {inferred_dates} |', f'| Reports in date-review queue | {date_reviews} |', f'| Issuers named Unknown issuer | {unknown_issuers} |', f'| Report sources | {reports} |', f'| Validation records | {reports} |', f'| Verified local files | {files} |', f'| OCR/text pages | {texts} |', f'| Raw qualitative page records | {qual} |', f'| Candidate quantitative facts | {facts} |', f'| Open coverage gaps | {gaps} |', '', '## Validation and extraction interpretation', '', f'{reports-dated} reports ({(reports-dated)/reports:.1%}) still have no period end and are held in `report_date_review_queue`; no date is imputed when year or reporting frequency is ambiguous. Every populated period has a `date_source` value.', '', '| Validation status | Rows |','| --- | ---: |']
 lines += [f'| {a} | {b} |' for a,b in valid]
 lines += ['', '| Extraction method | Rows |','| --- | ---: |']
 lines += [f'| {a} | {b} |' for a,b in methods]

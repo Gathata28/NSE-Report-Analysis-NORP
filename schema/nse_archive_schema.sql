@@ -6,6 +6,7 @@ CREATE TABLE issuer (
   canonical_ticker TEXT,
   sector TEXT,
   isin TEXT,
+  fiscal_year_end TEXT,
   listing_status TEXT,
   status_as_of TEXT,
   coverage_state TEXT NOT NULL DEFAULT 'unclassified',
@@ -48,6 +49,7 @@ CREATE TABLE report (
   report_year_label TEXT,
   report_period_start TEXT,
   report_period_end TEXT,
+  date_source TEXT,
   publication_date TEXT,
   document_title TEXT,
   webpage_title TEXT,
@@ -82,6 +84,12 @@ CREATE TABLE report_validation (
   verification_status TEXT NOT NULL,
   error_text TEXT,
   evidence_text TEXT
+);
+
+CREATE TABLE report_date_review_queue (
+  report_id TEXT PRIMARY KEY REFERENCES report(report_id),
+  review_reason TEXT NOT NULL,
+  queued_at TEXT NOT NULL
 );
 
 CREATE TABLE report_file (
@@ -186,7 +194,7 @@ CREATE INDEX idx_gap_status ON coverage_gap(status, gap_scope);
 CREATE VIEW vw_report_catalog AS
 SELECT r.report_id, i.canonical_name AS issuer, COALESCE(r.ticker,i.canonical_ticker) AS ticker,
        r.report_frequency, r.document_subtype, r.core_report_flag, r.report_year_label,
-       r.report_period_end, r.document_title, r.webpage_title, s.source_page_url,
+       r.report_period_end, r.date_source, r.document_title, r.webpage_title, s.source_page_url,
        s.download_url, s.source_tier, v.verification_status, f.local_path, f.sha256
 FROM report r JOIN issuer i ON i.issuer_id=r.issuer_id
 LEFT JOIN report_source s ON s.report_id=r.report_id AND s.is_preferred=1
@@ -203,6 +211,7 @@ FROM report_fact f JOIN report r ON r.report_id=f.report_id JOIN issuer i ON i.i
 
 CREATE VIEW vw_data_quality_flags AS
 SELECT r.report_id, i.canonical_name AS issuer, r.report_year_label, r.report_period_end,
+       r.date_source,
        r.report_frequency, s.source_tier, v.verification_status,
        CASE WHEN r.report_period_end IS NULL THEN 'missing_period_end' END AS period_flag,
        CASE WHEN f.fact_id IS NOT NULL AND f.quality_status<>'validated' THEN 'fact_review_required' END AS fact_flag
@@ -303,14 +312,40 @@ CREATE INDEX idx_market_observation_dataset ON market_observation(dataset_id);
 CREATE INDEX idx_market_sector_ticker ON market_sector_classification(ticker);
 CREATE INDEX idx_market_anomaly_status ON market_data_anomaly(resolution_status, severity);
 
+CREATE VIEW market_clean AS
+SELECT observation_id, dataset_id, dataset_name, original_filename, release_period,
+       source_url, source_provider, license_name, rights_status, source_row_number,
+       trading_date, ticker, company_name, low_12m, high_12m, day_low, day_high,
+       day_price, previous_price, change_value, change_percent, volume,
+       adjusted_price, adjustment_factor, parse_status, anomaly_status
+FROM (
+  SELECT o.observation_id, o.dataset_id, d.dataset_name, d.original_filename,
+         d.release_period, d.source_url, d.source_provider, d.license_name,
+         d.rights_status, o.source_row_number, o.trading_date, o.ticker,
+         o.company_name, o.low_12m, o.high_12m, o.day_low, o.day_high,
+         o.day_price, o.previous_price, o.change_value, o.change_percent,
+         o.volume, o.adjusted_price, o.adjustment_factor, o.parse_status,
+         o.anomaly_status,
+         ROW_NUMBER() OVER (
+           PARTITION BY o.ticker, o.trading_date
+           ORDER BY CAST(substr(d.release_period, 1, 4) AS INTEGER) DESC,
+                    (o.volume IS NOT NULL) DESC, o.observation_id ASC
+         ) AS row_rank
+  FROM market_observation o
+  JOIN market_dataset d ON d.dataset_id=o.dataset_id
+  WHERE o.ticker IS NOT NULL AND trim(o.ticker)<>''
+    AND o.trading_date IS NOT NULL
+)
+WHERE row_rank=1;
+
 CREATE VIEW vw_market_price_panel AS
-SELECT o.observation_id, d.dataset_name, d.original_filename, d.release_period,
-       d.source_url, d.source_provider, d.license_name, d.rights_status,
-       o.source_row_number, o.trading_date, o.ticker, o.company_name,
-       o.low_12m, o.high_12m, o.day_low, o.day_high, o.day_price,
-       o.previous_price, o.change_value, o.change_percent, o.volume,
-       o.adjusted_price, o.adjustment_factor, o.parse_status, o.anomaly_status
-FROM market_observation o JOIN market_dataset d ON d.dataset_id=o.dataset_id;
+SELECT observation_id, dataset_name, original_filename, release_period,
+       source_url, source_provider, license_name, rights_status,
+       source_row_number, trading_date, ticker, company_name, low_12m,
+       high_12m, day_low, day_high, day_price, previous_price, change_value,
+       change_percent, volume, adjusted_price, adjustment_factor, parse_status,
+       anomaly_status
+FROM market_clean;
 
 CREATE VIEW vw_market_sector_panel AS
 SELECT s.sector_id, d.dataset_name, d.original_filename, d.release_period,

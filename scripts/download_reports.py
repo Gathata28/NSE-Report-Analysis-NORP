@@ -156,6 +156,7 @@ def select_reports(
         query += " WHERE " + " AND ".join(conditions)
     query += " ORDER BY canonical_name COLLATE NOCASE, report_year, r.report_id"
     with sqlite3.connect(db_path) as connection:
+        connection.execute("PRAGMA foreign_keys=ON")
         connection.row_factory = sqlite3.Row
         rows = [dict(row) for row in connection.execute(query, params)]
     requested_sectors = {canonical_sector(s) for s in sectors}

@@ -25,7 +25,13 @@ def test_frequency_classification_is_conservative():
     assert classify_frequency("Unaudited Half-Year Results 2025", "") == "Semi-annual / half-year"
     assert classify_frequency("Q3 Results 2025", "") == "Quarterly"
     assert classify_frequency("Investor Update", "") == "Periodic results material"
+    assert classify_frequency("", "FY2025 results") == "Annual / full-year"
+    assert classify_frequency("", "HY24 results") == "Semi-annual / half-year"
+    assert classify_frequency("", "H1FY24 results") == "Semi-annual / half-year"
+    assert classify_frequency("", "Q3FY24 results") == "Quarterly"
     assert infer_year("Q3 Results 2025", "") == "2025"
+    assert infer_year("", "HY26 results") == "2026"
+    assert infer_year("", "H1FY24 results") == "2024"
 
 
 def test_deduplicate_keeps_first_source_record():
@@ -43,6 +49,83 @@ def test_market_anomaly_rules_are_explicit():
     flags = market_anomaly_flags(trading_date=None, ticker="", day_price=None, day_low=None, day_high=None)
     assert flags == ["invalid_or_unparsed_date", "missing_ticker", "missing_day_price"]
     assert market_anomaly_flags(trading_date=parse_date("2-Jan-25"), ticker="ABC", day_price=10.0, day_low=12.0, day_high=10.0) == ["day_low_above_day_high"]
+
+def test_report_period_inference_uses_fiscal_year_and_leaves_ambiguous_dates_unset():
+    from build_nse_relational_db import infer_report_period
+
+    annual = {
+        "report_year_label": "2025",
+        "report_frequency": "Annual / full-year",
+        "document_title": "Annual report",
+    }
+    assert infer_report_period(annual, "03-31") == "2025-03-31"
+
+    half_year = {
+        "report_year_label": "2025",
+        "report_frequency": "Semi-annual / half-year",
+        "document_title": "Interim results",
+    }
+    assert infer_report_period(half_year, "03-31") == "2024-09-30"
+
+    quarter = {
+        "report_year_label": "2025",
+        "report_frequency": "Quarterly",
+        "document_title": "Q3 results",
+    }
+    assert infer_report_period(quarter, "12-31") == "2025-09-30"
+
+    ambiguous = {
+        "report_year_label": "",
+        "report_frequency": "Quarterly",
+        "document_title": "Quarterly results 2024 and 2025",
+    }
+    assert infer_report_period(ambiguous, None) is None
+
+    short_fiscal_year = {
+        "report_year_label": "",
+        "report_frequency": "Periodic results material",
+        "document_subtype": "Results booklet",
+        "document_title": "HY26 Results Booklet",
+    }
+    assert infer_report_period(short_fiscal_year, "03-31") == "2025-09-30"
+
+    range_label = {
+        "report_year_label": "2024/25",
+        "report_frequency": "Annual / full-year",
+        "document_title": "Annual report",
+    }
+    assert infer_report_period(range_label, None) == "2025-12-31"
+
+def test_market_clean_prefers_latest_release_then_volume_then_lowest_observation_id(tmp_path):
+    import sqlite3
+
+    schema = Path(__file__).resolve().parents[1] / "schema" / "nse_archive_schema.sql"
+    connection = sqlite3.connect(tmp_path / "market.sqlite")
+    connection.execute("PRAGMA foreign_keys=ON")
+    connection.executescript(schema.read_text(encoding="utf-8"))
+    for number, release_period in enumerate(("2025", "2025", "2025", "2024"), start=1):
+        connection.execute(
+            """INSERT INTO market_dataset
+               (dataset_name,original_filename,source_archive,source_relative_path,
+                release_period,source_file_sha256,source_file_bytes,imported_at)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (f"dataset-{number}", f"{number}.csv", "archive", f"{number}.csv",
+             release_period, str(number) * 64, 1, "2026-01-01"),
+        )
+    observations = ((1, None, 1.0), (2, 10.0, 2.0), (3, 10.0, 3.0), (4, 100.0, 4.0))
+    for dataset_id, volume, price in observations:
+        connection.execute(
+            """INSERT INTO market_observation
+               (dataset_id,source_row_number,trading_date,ticker,day_price,volume)
+               VALUES (?,?,?,?,?,?)""",
+            (dataset_id, 2, "2025-01-02", "EXM", price, volume),
+        )
+
+    assert connection.execute(
+        "SELECT observation_id, day_price FROM market_clean"
+    ).fetchall() == [(2, 2.0)]
+    assert connection.execute("SELECT COUNT(*) FROM vw_market_price_panel").fetchone()[0] == 1
+    connection.close()
 
 
 def test_normalization_accepts_direct_url_and_source_page_url_aliases():
