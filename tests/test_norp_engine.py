@@ -129,6 +129,36 @@ def test_fetch_with_retry_retries_transient_status_and_preserves_tls_default():
     assert session.calls[0][1]["timeout"] == 5.0
 
 
+def test_fetch_with_retry_retries_network_exception():
+    import requests
+    from norp_engine import RetryPolicy, fetch_with_retry
+
+    class FakeSession:
+        def __init__(self):
+            self.calls = 0
+
+        def get(self, url, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                raise requests.ConnectionError("temporary network failure")
+            response = requests.Response()
+            response.status_code = 200
+            return response
+
+    session = FakeSession()
+    delays = []
+    response = fetch_with_retry(
+        "https://issuer.example/report.pdf",
+        session=session,
+        sleep=delays.append,
+        policy=RetryPolicy(max_attempts=3, backoff_factor=0.25, timeout=5.0),
+    )
+
+    assert response.status_code == 200
+    assert session.calls == 2
+    assert delays == [0.25]
+
+
 def test_fetch_with_retry_returns_non_retryable_response_without_sleep():
     import requests
     from norp_engine import RetryPolicy, fetch_with_retry
