@@ -64,6 +64,29 @@ def test_normalization_accepts_direct_url_and_source_page_url_aliases():
     assert rows[0]["report_frequency"] == "Quarterly"
 
 
+def test_normalization_preserves_canonical_index_metadata():
+    from norp_engine import normalize_source_records
+
+    rows = normalize_source_records(
+        [{
+            "webpage_title": "Q3 Results for the nine months ended 2025",
+            "source_page_url": "https://example.test/results/",
+            "download_url": "https://example.test/report.pdf",
+            "report_frequency": "Quarterly",
+            "document_subtype": "Quarterly results",
+            "report_year_label": "2025",
+        }],
+        issuer="Example PLC",
+        ticker="EXM",
+        source_page="https://example.test",
+    )
+    assert rows[0]["webpage_title"] == "Q3 Results for the nine months ended 2025"
+    assert rows[0]["source_page_url"] == "https://example.test/results/"
+    assert rows[0]["report_frequency"] == "Quarterly"
+    assert rows[0]["document_subtype"] == "Quarterly results"
+    assert rows[0]["report_year_label"] == "2025"
+
+
 def test_hyphenated_integrated_report_is_annual():
     assert classify_frequency("Integrated-Report-Financial-Statements-2024", "") == "Annual / full-year"
 
@@ -186,6 +209,27 @@ def test_kplc_live_collector_filters_financial_pdfs_from_noise(monkeypatch):
     assert not any("conference" in title for title in titles)
 
 
+def test_legacy_nbv_parser_reads_source_files_from_configured_root(tmp_path):
+    import os
+    import subprocess
+
+    (tmp_path / "nbv_annual.html").write_text(
+        '<a href="/reports/2025-annual-report.pdf">2025 Annual Report</a>',
+        encoding="utf-8",
+    )
+    (tmp_path / "nbv_financial.html").write_text("", encoding="utf-8")
+    parser = Path(__file__).resolve().parents[1] / "scripts/legacy/parse_nbv_links.py"
+    result = subprocess.run(
+        [sys.executable, str(parser)],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "NORP_ROOT": str(tmp_path)},
+    )
+    assert "records 1" in result.stdout
+    assert "2025 Annual Report" in (tmp_path / "nbv_report_links.csv").read_text(encoding="utf-8")
+
+
 def test_deduplicate_skips_nullable_urls_without_crashing():
     from norp_engine import deduplicate_records
 
@@ -217,6 +261,24 @@ def test_download_filter_combines_ticker_sector_year_and_frequency():
     assert all(row["sector"] == "BANKING" for row in rows)
     assert all(2020 <= int(row["report_year"]) <= 2025 for row in rows)
     assert all(row["report_frequency"] == "Annual / full-year" for row in rows)
+
+
+def test_download_filter_rejects_negative_limit():
+    import pytest
+    from download_reports import select_reports
+
+    with pytest.raises(ValueError, match="limit cannot be negative"):
+        select_reports(
+            Path("unused.sqlite"),
+            sectors=[],
+            tickers=[],
+            companies=[],
+            year_from=None,
+            year_to=None,
+            frequencies=[],
+            subtypes=[],
+            limit=-1,
+        )
 
 
 def test_sector_aliases_are_canonicalized():
@@ -291,6 +353,27 @@ def test_download_one_resolves_static_landing_page(monkeypatch, tmp_path):
     assert next(tmp_path.rglob("*.pdf")).read_bytes().startswith(b"%PDF-")
 
 
+def test_download_one_rejects_mislabeled_non_pdf(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    import download_reports
+
+    response = SimpleNamespace(
+        status_code=200,
+        url="https://issuer.example/report.pdf",
+        headers={"content-type": "application/pdf"},
+        content=b"<html>not a PDF</html>",
+        text="",
+    )
+    monkeypatch.setattr(download_reports, "fetch_with_retry", lambda *args, **kwargs: response)
+    result = download_reports.download_one(
+        {"report_id": "NSE-TEST4", "issuer": "Example PLC", "ticker": "EXM", "sector": "BANKING", "report_year": "2024", "report_frequency": "Annual / full-year", "title": "Example Annual Report", "download_url": "https://issuer.example/report.pdf", "source_tier": "Issuer website"},
+        tmp_path,
+        SimpleNamespace(),
+    )
+    assert result.status == "blocked_or_not_pdf"
+    assert not list(tmp_path.rglob("*.pdf"))
+
+
 def test_download_one_rejects_invalid_url(tmp_path):
     from types import SimpleNamespace
     import download_reports
@@ -311,6 +394,28 @@ def test_text_layer_threshold_distinguishes_usable_text():
     assert not has_usable_text("scan", 80)
 
 
+def test_ocr_pages_are_combined_in_numeric_order(monkeypatch, tmp_path):
+    import ocr_local_pdfs
+
+    def fake_run(command, **kwargs):
+        if command[0] == "pdftoppm":
+            prefix = Path(command[-1])
+            for number in (1, 2, 10):
+                (prefix.parent / f"page-{number}.jpg").write_bytes(b"image")
+        else:
+            image = Path(command[1])
+            Path(command[2]).with_suffix(".txt").write_text(image.stem, encoding="utf-8")
+
+    monkeypatch.setattr(ocr_local_pdfs.subprocess, "run", fake_run)
+    text, pages = ocr_local_pdfs.ocr_text(
+        tmp_path / "report.pdf",
+        "pdftoppm",
+        "tesseract",
+    )
+    assert pages == 3
+    assert text == "page-1\fpage-2\fpage-10"
+
+
 def test_bundle_report_counts_download_and_extraction_statuses():
     from generate_bundle_report import markdown_report
 
@@ -323,3 +428,11 @@ def test_bundle_report_counts_download_and_extraction_statuses():
     assert "`blocked_or_not_pdf` | 1" in markdown
     assert "`pdftotext` | 1" in markdown
     assert "Pending or unsuccessful rows | 1" in markdown
+
+
+def test_bundle_report_rejects_missing_manifest(tmp_path):
+    import pytest
+    from generate_bundle_report import read_jsonl
+
+    with pytest.raises(FileNotFoundError, match="Manifest does not exist"):
+        read_jsonl(tmp_path / "missing.jsonl")

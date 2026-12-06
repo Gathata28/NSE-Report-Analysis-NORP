@@ -21,9 +21,11 @@ from typing import Any
 
 
 def read_jsonl(path: Path | None) -> list[dict[str, Any]]:
-    """Read a JSON Lines manifest, returning an empty list for an omitted path."""
-    if path is None or not path.exists():
+    """Read a JSON Lines manifest, returning an empty list only when omitted."""
+    if path is None:
         return []
+    if not path.is_file():
+        raise FileNotFoundError(f"Manifest does not exist or is not a file: {path}")
     rows: list[dict[str, Any]] = []
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
