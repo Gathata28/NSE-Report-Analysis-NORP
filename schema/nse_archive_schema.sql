@@ -6,6 +6,7 @@ CREATE TABLE issuer (
   canonical_ticker TEXT,
   sector TEXT,
   isin TEXT,
+  fiscal_year_end TEXT,
   listing_status TEXT,
   status_as_of TEXT,
   coverage_state TEXT NOT NULL DEFAULT 'unclassified',
@@ -48,6 +49,7 @@ CREATE TABLE report (
   report_year_label TEXT,
   report_period_start TEXT,
   report_period_end TEXT,
+  date_source TEXT NOT NULL DEFAULT 'missing',
   publication_date TEXT,
   document_title TEXT,
   webpage_title TEXT,
@@ -303,6 +305,19 @@ CREATE INDEX idx_market_observation_dataset ON market_observation(dataset_id);
 CREATE INDEX idx_market_sector_ticker ON market_sector_classification(ticker);
 CREATE INDEX idx_market_anomaly_status ON market_data_anomaly(resolution_status, severity);
 
+-- One deterministic observation per ticker/date for analysis. Raw observations
+-- remain in market_observation with their release provenance intact.
+CREATE TABLE market_clean (
+  ticker TEXT NOT NULL,
+  trading_date TEXT NOT NULL,
+  observation_id INTEGER NOT NULL UNIQUE REFERENCES market_observation(observation_id),
+  dataset_id INTEGER NOT NULL REFERENCES market_dataset(dataset_id),
+  selection_reason TEXT NOT NULL,
+  PRIMARY KEY (ticker, trading_date)
+);
+
+CREATE INDEX idx_market_clean_observation ON market_clean(observation_id);
+
 CREATE VIEW vw_market_price_panel AS
 SELECT o.observation_id, d.dataset_name, d.original_filename, d.release_period,
        d.source_url, d.source_provider, d.license_name, d.rights_status,
@@ -310,7 +325,9 @@ SELECT o.observation_id, d.dataset_name, d.original_filename, d.release_period,
        o.low_12m, o.high_12m, o.day_low, o.day_high, o.day_price,
        o.previous_price, o.change_value, o.change_percent, o.volume,
        o.adjusted_price, o.adjustment_factor, o.parse_status, o.anomaly_status
-FROM market_observation o JOIN market_dataset d ON d.dataset_id=o.dataset_id;
+FROM market_clean c
+JOIN market_observation o ON o.observation_id=c.observation_id
+JOIN market_dataset d ON d.dataset_id=o.dataset_id;
 
 CREATE VIEW vw_market_sector_panel AS
 SELECT s.sector_id, d.dataset_name, d.original_filename, d.release_period,

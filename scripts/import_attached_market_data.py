@@ -2,6 +2,7 @@ from pathlib import Path
 import csv, hashlib, json, os, re, sqlite3
 from datetime import datetime, timezone
 from norp_engine import market_anomaly_flags
+from norp_db import connect
 
 BASE = Path(os.environ.get('NORP_ROOT', Path(__file__).resolve().parents[1]))
 DB = BASE / 'data' / 'indexes' / 'nse_reports_archive.sqlite'
@@ -76,7 +77,7 @@ def main():
     if not DB.exists(): raise FileNotFoundError(f'Missing NORP database: {DB}')
     files=dataset_files()
     if not files: raise FileNotFoundError('No extracted CSV datasets found')
-    con=sqlite3.connect(DB); con.execute('PRAGMA foreign_keys=ON'); cur=con.cursor()
+    con=connect(DB); cur=con.cursor()
     cur.execute('DELETE FROM market_data_anomaly'); cur.execute('DELETE FROM market_sector_classification'); cur.execute('DELETE FROM market_observation'); cur.execute('DELETE FROM market_import_file'); cur.execute('DELETE FROM market_dataset')
     now=datetime.now(timezone.utc).isoformat(); dataset_count=obs_count=sector_count=anomaly_count=0; manifest=[]
     for p, origin in files:
@@ -110,6 +111,63 @@ def main():
                     cur.execute('INSERT INTO market_data_anomaly(dataset_id,observation_id,source_row_number,anomaly_type,severity,detail,detected_at,resolution_status) VALUES (?,?,?,?,?,?,?,?)',(did,oid,rownum,flag,'review',f'Original row retained; parser did not discard or impute the value: {flag}',now,'open')); anomaly_count+=1
         cur.execute('INSERT INTO market_import_file(dataset_id,original_archive,extracted_relative_path,file_sha256,byte_size,row_count,file_format,rights_status,notes) VALUES (?,?,?,?,?,?,?,?,?)',(did,archive,rel,sha,len(data),rows,'CSV',rights,'Every source row retained; duplicates across releases are intentionally preserved.'))
         manifest.append({'dataset_id':did,'filename':p.name,'source_path':rel,'archive':archive,'release_period':period,'rows':rows,'sha256':sha,'rights_status':rights,'source_url':url})
+    # Preserve all raw observations, but expose one deterministic row per
+    # ticker/date for analysis. Newer releases win; ties prefer a non-null
+    # volume and then the lowest observation id.
+    cur.execute('''
+        INSERT INTO market_data_anomaly(dataset_id, observation_id, source_row_number,
+            anomaly_type, severity, detail, detected_at, resolution_status)
+        SELECT MIN(o.dataset_id), MIN(o.observation_id), MIN(o.source_row_number),
+            'conflicting_duplicate', 'high',
+            'Multiple release rows for the same ticker/date have different day_price values.',
+            ?, 'open'
+        FROM market_observation o
+        WHERE o.trading_date IS NOT NULL AND o.ticker IS NOT NULL
+        GROUP BY o.ticker, o.trading_date
+        HAVING COUNT(DISTINCT o.day_price) > 1
+    ''', (now,))
+    cur.execute('''
+        INSERT INTO market_clean(ticker, trading_date, observation_id, dataset_id, selection_reason)
+        SELECT o.ticker, o.trading_date, o.observation_id, o.dataset_id,
+            'latest_release_non_null_volume_lowest_observation_id'
+        FROM market_observation o
+        JOIN market_dataset d ON d.dataset_id=o.dataset_id
+        WHERE o.trading_date IS NOT NULL AND o.ticker IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1
+            FROM market_observation newer
+            JOIN market_dataset newer_d ON newer_d.dataset_id=newer.dataset_id
+            WHERE newer.ticker=o.ticker AND newer.trading_date=o.trading_date
+              AND (
+                CASE newer_d.release_period
+                  WHEN '2026' THEN 7 WHEN '2025' THEN 6 WHEN '2023-2024' THEN 5
+                  WHEN '2022' THEN 4 WHEN '2021' THEN 3 WHEN '2013-2020' THEN 2
+                  WHEN '2007-2012' THEN 1 ELSE 0 END
+                > CASE d.release_period
+                  WHEN '2026' THEN 7 WHEN '2025' THEN 6 WHEN '2023-2024' THEN 5
+                  WHEN '2022' THEN 4 WHEN '2021' THEN 3 WHEN '2013-2020' THEN 2
+                  WHEN '2007-2012' THEN 1 ELSE 0 END
+                OR (newer_d.release_period=d.release_period
+                    AND newer.volume IS NOT NULL AND o.volume IS NULL)
+                OR (newer_d.release_period=d.release_period
+                    AND ((newer.volume IS NOT NULL) = (o.volume IS NOT NULL))
+                    AND newer.observation_id < o.observation_id)
+              )
+          )
+    ''')
+    cur.execute('''
+        INSERT INTO market_data_anomaly(dataset_id, observation_id, source_row_number,
+            anomaly_type, severity, detail, detected_at, resolution_status)
+        SELECT o.dataset_id, o.observation_id, o.source_row_number,
+            'extreme_change_percent', 'review',
+            'Absolute change_percent exceeds 50 and requires review.', ?, 'open'
+        FROM market_observation o
+        WHERE ABS(o.change_percent) > 50
+          AND NOT EXISTS (
+            SELECT 1 FROM market_data_anomaly a
+            WHERE a.observation_id=o.observation_id AND a.anomaly_type='extreme_change_percent'
+          )
+    ''', (now,))
     con.commit(); con.close()
     (BASE/'data'/'market_data'/'market_data_manifest.json').write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     print(json.dumps({'datasets':dataset_count,'observations':obs_count,'sector_rows':sector_count,'anomalies':anomaly_count,'raw_files':len(manifest)},indent=2))

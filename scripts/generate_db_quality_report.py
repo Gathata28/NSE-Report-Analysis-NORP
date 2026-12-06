@@ -4,11 +4,12 @@ import os as _os
 PROJECT_ROOT = _Path(_os.environ.get('NORP_ROOT', _Path(__file__).resolve().parents[1]))
 
 from pathlib import Path
-import sqlite3, json
+import json
+from norp_db import connect
 BASE=Path(__import__('os').environ.get('NORP_ROOT', Path(__file__).resolve().parents[1]))
 ROOT=BASE/'data'/'indexes' if (BASE/'data'/'indexes'/'nse_reports_archive.sqlite').exists() else BASE
 DB=ROOT/'nse_reports_archive.sqlite'
-con=sqlite3.connect(DB)
+con=connect(DB)
 q=lambda sql: con.execute(sql).fetchall()
 reports=q('select count(*) from report')[0][0]
 issuers=q('select count(*) from issuer')[0][0]

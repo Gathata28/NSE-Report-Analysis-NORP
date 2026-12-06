@@ -28,6 +28,21 @@ def test_frequency_classification_is_conservative():
     assert infer_year("Q3 Results 2025", "") == "2025"
 
 
+def test_report_period_inference_records_provenance():
+    from build_nse_relational_db import infer_report_period
+
+    year, period_end, source = infer_report_period(
+        {"document_title": "Example PLC Annual Report 2024", "report_frequency": "Annual / full-year"}
+    )
+    assert (year, period_end, source) == ("2024", "2024-12-31", "inferred_from_title")
+
+
+def test_report_period_inference_does_not_guess_without_year_or_frequency():
+    from build_nse_relational_db import infer_report_period
+
+    assert infer_report_period({"document_title": "Investor Update"}) == (None, None, None)
+
+
 def test_deduplicate_keeps_first_source_record():
     records = [
         {"issuer": "Example PLC", "download_url": "https://example.test/a.pdf", "title": "A"},

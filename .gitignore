@@ -3,6 +3,8 @@ __pycache__/
 *.pyc
 .env
 *.log
+*.sqlite.bak
+*.sqlite.new
 .DS_Store
 # Local source workspaces are intentionally excluded from public distribution.
 data/external/

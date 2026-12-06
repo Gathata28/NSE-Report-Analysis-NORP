@@ -28,6 +28,7 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 import requests
+from norp_db import connect
 
 from norp_engine import fetch_with_retry
 
@@ -155,7 +156,7 @@ def select_reports(
     if conditions:
         query += " WHERE " + " AND ".join(conditions)
     query += " ORDER BY canonical_name COLLATE NOCASE, report_year, r.report_id"
-    with sqlite3.connect(db_path) as connection:
+    with connect(db_path) as connection:
         connection.row_factory = sqlite3.Row
         rows = [dict(row) for row in connection.execute(query, params)]
     requested_sectors = {canonical_sector(s) for s in sectors}

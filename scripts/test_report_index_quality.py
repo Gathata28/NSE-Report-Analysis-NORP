@@ -4,8 +4,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import sqlite3
 from pathlib import Path
+from norp_db import connect
 
 ALLOWED_FREQUENCIES = {
     "Annual / full-year",
@@ -31,8 +31,7 @@ def default_database() -> Path:
 
 
 def run_quality_checks(database: Path) -> tuple[dict[str, int], list[str]]:
-    connection = sqlite3.connect(database)
-    connection.execute("PRAGMA foreign_keys=ON")
+    connection = connect(database)
     checks: dict[str, int] = {}
     errors: list[str] = []
 
@@ -80,6 +79,15 @@ def run_quality_checks(database: Path) -> tuple[dict[str, int], list[str]]:
              GROUP BY download_url HAVING COUNT(*) > 1
            )"""
     ).fetchone()[0]
+    checks["reports_without_period_end"] = connection.execute(
+        "SELECT COUNT(*) FROM report WHERE report_period_end IS NULL"
+    ).fetchone()[0]
+    checks["reports_without_date_source"] = connection.execute(
+        "SELECT COUNT(*) FROM report WHERE report_period_end IS NOT NULL AND COALESCE(TRIM(date_source), '') = ''"
+    ).fetchone()[0]
+    checks["periods_out_of_order"] = connection.execute(
+        "SELECT COUNT(*) FROM report WHERE report_period_start IS NOT NULL AND report_period_end IS NOT NULL AND report_period_start > report_period_end"
+    ).fetchone()[0]
 
     orphan_queries = {
         "orphan_sources": "SELECT COUNT(*) FROM report_source s LEFT JOIN report r ON r.report_id=s.report_id WHERE r.report_id IS NULL",
@@ -112,11 +120,15 @@ def run_quality_checks(database: Path) -> tuple[dict[str, int], list[str]]:
         "duplicate_report_ids",
         "invalid_frequency_values",
         "foreign_key_violations",
+        "reports_without_date_source",
+        "periods_out_of_order",
     }
     hard_failures = {
         key for key, value in checks.items()
         if (key.startswith("orphan_") or key in hard_failure_keys) and value > 0
     }
+    if checks["reports"] and checks["reports_without_period_end"] / checks["reports"] > 0.10:
+        errors.append(f"report_period_end_null_rate={checks['reports_without_period_end'] / checks['reports']:.3f}")
     errors.extend(f"{key}={checks[key]}" for key in sorted(hard_failures))
     connection.close()
     return checks, errors

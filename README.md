@@ -8,7 +8,7 @@ The current corpus contains 1,761 indexed report records across 68 issuer identi
 
 The SQLite database imports the full normalized report index and adds issuer, report, source, validation, local-file, raw-text, qualitative, quantitative-candidate, and coverage-gap tables. Only two locally retrieved scanned PDFs were OCR-processed; 52 page records and 251 review-flagged numeric-line candidates are included. Candidate facts retain original text and page provenance, while normalized numeric values remain NULL until manually verified.
 
-The database also includes 32 attached NSE market-data datasets, 381,400 price observations, and 577 sector-classification rows covering source releases from 2007 through June 2026. Every original market-data row is retained with its source archive, original path, checksum, release period, raw JSON representation, and parsing/anomaly status. The source records identify these datasets as Mendeley Data releases under CC BY 4.0; see `docs/market_data_licensing.md` for required attribution. The repository MIT license applies to code and documentation only.
+The database also includes 32 attached NSE market-data datasets, 381,400 raw price observations, 313,048 cleaned price-panel rows, and 577 sector-classification rows covering source releases from 2007 through June 2026. Every original market-data row is retained with its source archive, original path, checksum, release period, raw JSON representation, and parsing/anomaly status; `vw_market_price_panel` reads the unique `market_clean` layer rather than double-counting overlapping releases. Report periods are source-labelled or explicitly marked `inferred_from_title`; unresolved dates remain NULL. The source records identify these datasets as Mendeley Data releases under CC BY 4.0; see `docs/market_data_licensing.md` for required attribution. The repository MIT license applies to code and documentation only.
 
 ## Layout
 
@@ -46,7 +46,7 @@ pytest -q
 python scripts/test_nse_relational_db.py
 ```
 
-The database is already included at `data/indexes/nse_reports_archive.sqlite`. To rebuild it from the normalized CSV, run `python scripts/build_nse_relational_db.py` with `NORP_ROOT` set to the repository root if executing from another directory. Install the system dependencies listed above before rebuilding or running OCR.
+The database is already included at `data/indexes/nse_reports_archive.sqlite`. To rebuild it from the normalized CSV, run `python scripts/build_nse_relational_db.py` with `NORP_ROOT` set to the repository root if executing from another directory. Rebuilds are staged in a `.new` file, checked for foreign-key integrity, and atomically replace the live database while retaining a local `.bak` rollback copy. Install the system dependencies listed above before rebuilding or running OCR.
 
 Useful views include `vw_report_catalog`, `vw_periodic_core_reports`, `vw_fact_panel`, `vw_data_quality_flags`, `vw_market_price_panel`, `vw_market_sector_panel`, `vw_market_dataset_catalog`, and `vw_market_quality_flags`.
 

@@ -1,8 +1,9 @@
 from pathlib import Path
-import os, sqlite3, json
+import os, json
+from norp_db import connect
 BASE=Path(os.environ.get('NORP_ROOT', Path(__file__).resolve().parents[1]))
 DB=BASE/'data'/'indexes'/'nse_reports_archive.sqlite'
-con=sqlite3.connect(DB)
+con=connect(DB)
 q=lambda sql: con.execute(sql).fetchall()
 report={
  'datasets':q('select count(*) from market_dataset')[0][0],
